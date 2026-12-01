@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting %s", settings.app_name)
+    logger.info("Starting %s in %s mode", settings.app_name, settings.environment)
     yield
     await engine.dispose()
     await redis.aclose()
