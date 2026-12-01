@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -10,6 +11,7 @@ from app.repositories.task_repository import TaskRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import (
     LoginRequest,
+    RefreshRequest,
     RegisterRequest,
     TokenResponse,
     UserResponse,
@@ -21,7 +23,13 @@ from app.schemas.common import (
     TaskResponse,
     TaskUpdate,
 )
-from app.security import create_access_token, hash_password, verify_password
+from app.security import (
+    create_access_token,
+    create_refresh_token,
+    decode_refresh_token,
+    hash_password,
+    verify_password,
+)
 from app.services.app_service import AppService
 
 router = APIRouter()
@@ -57,8 +65,38 @@ async def login(
             detail="Invalid email or password",
         )
 
-    token = create_access_token(user.id)
-    return TokenResponse(access_token=token)
+    access_token = create_access_token(user.id)
+    refresh_token = create_refresh_token(user.id)
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+    )
+
+
+@router.post("/auth/refresh", response_model=TokenResponse)
+async def refresh_token(
+    data: RefreshRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> TokenResponse:
+    try:
+        user_id = decode_refresh_token(data.refresh_token)
+    except (JWTError, KeyError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired refresh token",
+        )
+
+    user = await UserRepository(db).get_by_id(user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or inactive user",
+        )
+
+    return TokenResponse(
+        access_token=create_access_token(user.id),
+        refresh_token=create_refresh_token(user.id),
+    )
 
 
 @router.get("/auth/me", response_model=UserResponse)
@@ -81,11 +119,15 @@ def health_check() -> HealthResponse:
 @router.get("/tasks", response_model=list[TaskResponse])
 async def get_tasks(
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> list[TaskResponse]:
     repository = TaskRepository(db)
-    tasks = await repository.get_all(skip=skip, limit=limit)
+    if current_user.role == "admin":
+        tasks = await repository.get_all(skip=skip, limit=limit)
+    else:
+        tasks = await repository.get_all_by_owner(current_user.id, skip, limit)
     return [TaskResponse.model_validate(task) for task in tasks]
 
 
@@ -93,9 +135,13 @@ async def get_tasks(
 async def create_task(
     data: TaskCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> TaskResponse:
     repository = TaskRepository(db)
     task = await repository.create(data.title, data.description)
+    task.owner_id = current_user.id
+    await db.commit()
+    await db.refresh(task)
     return TaskResponse.model_validate(task)
 
 
@@ -104,11 +150,14 @@ async def update_task(
     task_id: int,
     data: TaskUpdate,
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> TaskResponse:
     repository = TaskRepository(db)
     task = await repository.get_by_id(task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
+    if current_user.role != "admin" and task.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Permission denied")
     task = await repository.update(task, data.title, data.description)
     return TaskResponse.model_validate(task)
 
@@ -117,9 +166,12 @@ async def update_task(
 async def delete_task(
     task_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> None:
     repository = TaskRepository(db)
     task = await repository.get_by_id(task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
+    if current_user.role != "admin" and task.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Permission denied")
     await repository.delete(task)
