@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes import router
+from app.cache import redis
 from app.config import settings
 from app.constants import Message
 from app.database import engine
@@ -24,6 +25,7 @@ async def lifespan(app: FastAPI):
     logger.info("Starting %s", settings.app_name)
     yield
     await engine.dispose()
+    await redis.aclose()
     logger.info("Stopping %s", settings.app_name)
 
 
