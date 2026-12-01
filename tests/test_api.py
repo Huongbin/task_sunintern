@@ -1,7 +1,10 @@
 from fastapi.testclient import TestClient
+import asyncio
 
 from app.config import settings
 from app.main import app
+from app.database import SessionLocal
+from app.repositories.user_repository import UserRepository
 
 client = TestClient(app)
 
@@ -127,3 +130,109 @@ def test_refresh_and_auth_required() -> None:
         json={"title": "No auth task", "description": "Should fail"},
     )
     assert no_auth_response.status_code == 403
+
+
+def set_user_role(email: str, role: str) -> None:
+    async def update_role() -> None:
+        async with SessionLocal() as session:
+            user = await UserRepository(session).get_by_email(email)
+            assert user is not None
+            user.role = role
+            await session.commit()
+
+    asyncio.run(update_role())
+
+
+def register_and_login(full_name: str, email: str) -> dict:
+    register_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": full_name,
+            "email": email,
+            "password": "password123",
+        },
+    )
+
+    if register_response.status_code == 400:
+        login_response = client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": "password123"},
+        )
+    else:
+        assert register_response.status_code == 201
+        login_response = client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": "password123"},
+        )
+
+    assert login_response.status_code == 200
+    token = login_response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_task_resource_ownership() -> None:
+    user_one_headers = register_and_login("User One", "userone@example.com")
+    user_two_headers = register_and_login("User Two", "usertwo@example.com")
+
+    first_task_response = client.post(
+        "/api/v1/tasks",
+        json={"title": "Task of user one", "description": "Private task"},
+        headers=user_one_headers,
+    )
+    assert first_task_response.status_code == 201
+    first_task_id = first_task_response.json()["id"]
+
+    second_task_response = client.post(
+        "/api/v1/tasks",
+        json={"title": "Task of user two", "description": "Private task"},
+        headers=user_two_headers,
+    )
+    assert second_task_response.status_code == 201
+
+    get_response = client.get(
+        f"/api/v1/tasks/{first_task_id}",
+        headers=user_two_headers,
+    )
+    assert get_response.status_code == 403
+
+    update_response = client.put(
+        f"/api/v1/tasks/{first_task_id}",
+        json={"title": "Changed by wrong user", "description": "No"},
+        headers=user_two_headers,
+    )
+    assert update_response.status_code == 403
+
+    delete_response = client.delete(
+        f"/api/v1/tasks/{first_task_id}",
+        headers=user_two_headers,
+    )
+    assert delete_response.status_code == 403
+
+
+def test_admin_can_access_all_tasks() -> None:
+    admin_headers = register_and_login("Admin User", "day5admin@example.com")
+    set_user_role("day5admin@example.com", "admin")
+
+    admin_headers = register_and_login("Admin User", "day5admin@example.com")
+    regular_headers = register_and_login("Regular User", "day5regular@example.com")
+
+    regular_task_response = client.post(
+        "/api/v1/tasks",
+        json={"title": "Regular task", "description": "For admin test"},
+        headers=regular_headers,
+    )
+    assert regular_task_response.status_code == 201
+    task_id = regular_task_response.json()["id"]
+
+    get_response = client.get(
+        f"/api/v1/tasks/{task_id}",
+        headers=admin_headers,
+    )
+    assert get_response.status_code == 200
+
+    task_list_response = client.get(
+        "/api/v1/tasks",
+        headers=admin_headers,
+    )
+    assert task_list_response.status_code == 200
+    assert any(task["id"] == task_id for task in task_list_response.json())
