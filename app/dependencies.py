@@ -1,18 +1,19 @@
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.constants import Role
 from app.database import get_db
+from app.exceptions import ForbiddenException, NotFoundException, UnauthorizedException
 from app.models.task import Task
 from app.models.user import User
 from app.repositories.task_repository import TaskRepository
 from app.repositories.user_repository import UserRepository
 from app.services.app_service import AppService
-from app.constants import Role
 
 bearer_scheme = HTTPBearer()
 
@@ -32,23 +33,14 @@ async def get_current_user(
             algorithms=[settings.jwt_algorithm],
         )
         if payload.get("type") != "access":
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Access token required",
-            )
+            raise UnauthorizedException("Access token required")
         user_id = int(payload["sub"])
     except (JWTError, KeyError, ValueError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-        )
+        raise UnauthorizedException("Invalid or expired token")
 
     user = await UserRepository(db).get_by_id(user_id)
     if user is None or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or inactive user",
-        )
+        raise UnauthorizedException("Invalid or inactive user")
     return user
 
 
@@ -57,10 +49,7 @@ def require_roles(*roles: str):
         current_user: Annotated[User, Depends(get_current_user)],
     ) -> User:
         if current_user.role not in roles:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Permission denied",
-            )
+            raise ForbiddenException()
         return current_user
 
     return check_roles
@@ -79,16 +68,10 @@ def require_task_owner():
         task = await TaskRepository(db).get_by_id(task_id)
 
         if task is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Task not found",
-            )
+            raise NotFoundException("Task not found")
 
         if current_user.role != Role.ADMIN and task.owner_id != current_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Permission denied",
-            )
+            raise ForbiddenException()
 
         return task
 

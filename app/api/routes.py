@@ -1,15 +1,20 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cache import clear_task_cache, get_cache, set_cache
 from app.constants import Role
 from app.database import get_db
 from app.dependencies import (
     get_app_service,
     get_current_user,
     require_task_owner,
+)
+from app.exceptions import (
+    BadRequestException,
+    UnauthorizedException,
 )
 from app.models.task import Task
 from app.models.user import User
@@ -49,7 +54,7 @@ async def register(
     repository = UserRepository(db)
 
     if await repository.get_by_email(str(data.email)):
-        raise HTTPException(status_code=400, detail="Email already exists")
+        raise BadRequestException("Email already exists")
 
     return await repository.create(
         full_name=data.full_name,
@@ -66,10 +71,7 @@ async def login(
     user = await UserRepository(db).get_by_email(str(data.email))
 
     if user is None or not verify_password(data.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-        )
+        raise UnauthorizedException("Invalid email or password")
 
     access_token = create_access_token(user.id)
     refresh_token = create_refresh_token(user.id)
@@ -87,17 +89,11 @@ async def refresh_token(
     try:
         user_id = decode_refresh_token(data.refresh_token)
     except (JWTError, KeyError, ValueError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired refresh token",
-        )
+        raise UnauthorizedException("Invalid or expired refresh token")
 
     user = await UserRepository(db).get_by_id(user_id)
     if user is None or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or inactive user",
-        )
+        raise UnauthorizedException("Invalid or inactive user")
 
     return TokenResponse(
         access_token=create_access_token(user.id),
@@ -129,12 +125,20 @@ async def get_tasks(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> list[TaskResponse]:
+    cache_key = f"tasks:{current_user.role}:{current_user.id}:{skip}:{limit}"
+    cached_tasks = await get_cache(cache_key)
+    if cached_tasks is not None:
+        return cached_tasks
+
     repository = TaskRepository(db)
     if current_user.role == Role.ADMIN:
         tasks = await repository.get_all(skip=skip, limit=limit)
     else:
         tasks = await repository.get_all_by_owner(current_user.id, skip, limit)
-    return [TaskResponse.model_validate(task) for task in tasks]
+
+    result = [TaskResponse.model_validate(task) for task in tasks]
+    await set_cache(cache_key, [item.model_dump(mode="json") for item in result])
+    return result
 
 
 @router.post("/tasks", response_model=TaskResponse, status_code=201)
@@ -148,6 +152,7 @@ async def create_task(
     task.owner_id = current_user.id
     await db.commit()
     await db.refresh(task)
+    await clear_task_cache()
     return TaskResponse.model_validate(task)
 
 
@@ -159,6 +164,7 @@ async def update_task(
 ) -> TaskResponse:
     repository = TaskRepository(db)
     task = await repository.update(task, data.title, data.description)
+    await clear_task_cache()
     return TaskResponse.model_validate(task)
 
 
@@ -168,6 +174,7 @@ async def delete_task(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> None:
     await TaskRepository(db).delete(task)
+    await clear_task_cache()
 
 
 @router.get("/tasks/{task_id}", response_model=TaskResponse)
