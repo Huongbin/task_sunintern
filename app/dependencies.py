@@ -7,9 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
+from app.models.task import Task
 from app.models.user import User
+from app.repositories.task_repository import TaskRepository
 from app.repositories.user_repository import UserRepository
 from app.services.app_service import AppService
+from app.constants import Role
 
 bearer_scheme = HTTPBearer()
 
@@ -65,3 +68,28 @@ def require_roles(*roles: str):
 
 def require_role(role: str):
     return require_roles(role)
+
+
+def require_task_owner():
+    async def check_owner(
+        task_id: int,
+        db: Annotated[AsyncSession, Depends(get_db)],
+        current_user: Annotated[User, Depends(get_current_user)],
+    ) -> Task:
+        task = await TaskRepository(db).get_by_id(task_id)
+
+        if task is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Task not found",
+            )
+
+        if current_user.role != Role.ADMIN and task.owner_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Permission denied",
+            )
+
+        return task
+
+    return check_owner

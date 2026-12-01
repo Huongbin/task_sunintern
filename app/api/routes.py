@@ -4,8 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.constants import Role
 from app.database import get_db
-from app.dependencies import get_app_service, get_current_user
+from app.dependencies import (
+    get_app_service,
+    get_current_user,
+    require_task_owner,
+)
+from app.models.task import Task
 from app.models.user import User
 from app.repositories.task_repository import TaskRepository
 from app.repositories.user_repository import UserRepository
@@ -124,7 +130,7 @@ async def get_tasks(
     limit: int = Query(default=20, ge=1, le=100),
 ) -> list[TaskResponse]:
     repository = TaskRepository(db)
-    if current_user.role == "admin":
+    if current_user.role == Role.ADMIN:
         tasks = await repository.get_all(skip=skip, limit=limit)
     else:
         tasks = await repository.get_all_by_owner(current_user.id, skip, limit)
@@ -147,31 +153,25 @@ async def create_task(
 
 @router.put("/tasks/{task_id}", response_model=TaskResponse)
 async def update_task(
-    task_id: int,
     data: TaskUpdate,
+    task: Annotated[Task, Depends(require_task_owner())],
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
 ) -> TaskResponse:
     repository = TaskRepository(db)
-    task = await repository.get_by_id(task_id)
-    if task is None:
-        raise HTTPException(status_code=404, detail="Task not found")
-    if current_user.role != "admin" and task.owner_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Permission denied")
     task = await repository.update(task, data.title, data.description)
     return TaskResponse.model_validate(task)
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
 async def delete_task(
-    task_id: int,
+    task: Annotated[Task, Depends(require_task_owner())],
     db: Annotated[AsyncSession, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_user)],
 ) -> None:
-    repository = TaskRepository(db)
-    task = await repository.get_by_id(task_id)
-    if task is None:
-        raise HTTPException(status_code=404, detail="Task not found")
-    if current_user.role != "admin" and task.owner_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Permission denied")
-    await repository.delete(task)
+    await TaskRepository(db).delete(task)
+
+
+@router.get("/tasks/{task_id}", response_model=TaskResponse)
+async def get_task(
+    task: Annotated[Task, Depends(require_task_owner())],
+) -> TaskResponse:
+    return TaskResponse.model_validate(task)
