@@ -41,6 +41,7 @@ from app.security import (
     verify_password,
 )
 from app.services.app_service import AppService
+from app.cache import get_cache, set_cache
 
 router = APIRouter()
 
@@ -124,12 +125,20 @@ async def get_tasks(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> list[TaskResponse]:
+    cache_key = f"tasks:{current_user.role}:{current_user.id}:{skip}:{limit}"
+    cached_tasks = await get_cache(cache_key)
+    if cached_tasks is not None:
+        return cached_tasks
+
     repository = TaskRepository(db)
     if current_user.role == Role.ADMIN:
         tasks = await repository.get_all(skip=skip, limit=limit)
     else:
         tasks = await repository.get_all_by_owner(current_user.id, skip, limit)
-    return [TaskResponse.model_validate(task) for task in tasks]
+
+    result = [TaskResponse.model_validate(task) for task in tasks]
+    await set_cache(cache_key, [item.model_dump(mode="json") for item in result])
+    return result
 
 
 @router.post("/tasks", response_model=TaskResponse, status_code=201)
