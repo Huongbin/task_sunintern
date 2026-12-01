@@ -1,4 +1,5 @@
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -57,6 +58,23 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": exc.errors()})
+
+
+@app.middleware("http")
+async def log_request(request: Request, call_next):
+    started_at = time.time()
+
+    response = await call_next(request)
+
+    process_time = round(time.time() - started_at, 4)
+    logger.info(
+        "%s %s -> %s (%.4fs)",
+        request.method,
+        request.url.path,
+        response.status_code,
+        process_time,
+    )
+    return response
 
 
 app.include_router(router, prefix="/api/v1", tags=["core", "tasks"])
