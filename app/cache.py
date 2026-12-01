@@ -22,3 +22,15 @@ async def set_cache(key: str, value, seconds: int = 60) -> None:
         await redis.set(key, json.dumps(value), ex=seconds)
     except Exception:
         pass
+
+
+async def clear_task_cache() -> None:
+    try:
+        keys = []
+        async for key in redis.scan_iter(match="tasks:*"):
+            keys.append(key)
+
+        if keys:
+            await redis.delete(*keys)
+    except Exception:
+        pass

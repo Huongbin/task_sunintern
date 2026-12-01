@@ -41,7 +41,7 @@ from app.security import (
     verify_password,
 )
 from app.services.app_service import AppService
-from app.cache import get_cache, set_cache
+from app.cache import clear_task_cache, get_cache, set_cache
 
 router = APIRouter()
 
@@ -152,6 +152,7 @@ async def create_task(
     task.owner_id = current_user.id
     await db.commit()
     await db.refresh(task)
+    await clear_task_cache()
     return TaskResponse.model_validate(task)
 
 
@@ -163,6 +164,7 @@ async def update_task(
 ) -> TaskResponse:
     repository = TaskRepository(db)
     task = await repository.update(task, data.title, data.description)
+    await clear_task_cache()
     return TaskResponse.model_validate(task)
 
 
@@ -172,6 +174,7 @@ async def delete_task(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> None:
     await TaskRepository(db).delete(task)
+    await clear_task_cache()
 
 
 @router.get("/tasks/{task_id}", response_model=TaskResponse)
