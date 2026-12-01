@@ -30,7 +30,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title=settings.app_name,
+    title="TaskSunIntern API",
+    description="API for user authentication and task management.",
+    version="1.0.0",
     debug=settings.debug,
     lifespan=lifespan,
 )
