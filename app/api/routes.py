@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cache import clear_task_cache, get_cache, set_cache
 from app.constants import Role
 from app.database import get_db
 from app.dependencies import (
@@ -41,7 +42,6 @@ from app.security import (
     verify_password,
 )
 from app.services.app_service import AppService
-from app.cache import clear_task_cache, get_cache, set_cache
 
 router = APIRouter()
 

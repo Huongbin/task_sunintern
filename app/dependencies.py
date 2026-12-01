@@ -6,14 +6,14 @@ from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.constants import Role
 from app.database import get_db
+from app.exceptions import ForbiddenException, NotFoundException, UnauthorizedException
 from app.models.task import Task
 from app.models.user import User
 from app.repositories.task_repository import TaskRepository
 from app.repositories.user_repository import UserRepository
 from app.services.app_service import AppService
-from app.constants import Role
-from app.exceptions import ForbiddenException, NotFoundException, UnauthorizedException
 
 bearer_scheme = HTTPBearer()
 
