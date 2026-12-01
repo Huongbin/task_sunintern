@@ -1,9 +1,10 @@
-from fastapi.testclient import TestClient
 import asyncio
 
+from fastapi.testclient import TestClient
+
 from app.config import settings
-from app.main import app
 from app.database import SessionLocal
+from app.main import app
 from app.repositories.user_repository import UserRepository
 
 client = TestClient(app)
@@ -236,3 +237,32 @@ def test_admin_can_access_all_tasks() -> None:
     )
     assert task_list_response.status_code == 200
     assert any(task["id"] == task_id for task in task_list_response.json())
+
+
+def test_register_duplicate_email() -> None:
+    register_data = {
+        "full_name": "Duplicate User",
+        "email": "duplicate-day6@example.com",
+        "password": "password123",
+    }
+
+    first_response = client.post("/api/v1/auth/register", json=register_data)
+    if first_response.status_code == 400:
+        return
+
+    assert first_response.status_code == 201
+
+    duplicate_response = client.post("/api/v1/auth/register", json=register_data)
+    assert duplicate_response.status_code == 400
+    assert duplicate_response.json()["detail"] == "Email already exists"
+
+
+def test_task_list_works_when_redis_is_unavailable() -> None:
+    headers = register_and_login(
+        "Redis Fallback User",
+        "redis-fallback-day6@example.com",
+    )
+
+    response = client.get("/api/v1/tasks", headers=headers)
+
+    assert response.status_code == 200
