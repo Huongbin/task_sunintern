@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +10,10 @@ from app.dependencies import (
     get_app_service,
     get_current_user,
     require_task_owner,
+)
+from app.exceptions import (
+    BadRequestException,
+    UnauthorizedException,
 )
 from app.models.task import Task
 from app.models.user import User
@@ -49,7 +53,7 @@ async def register(
     repository = UserRepository(db)
 
     if await repository.get_by_email(str(data.email)):
-        raise HTTPException(status_code=400, detail="Email already exists")
+        raise BadRequestException("Email already exists")
 
     return await repository.create(
         full_name=data.full_name,
@@ -66,10 +70,7 @@ async def login(
     user = await UserRepository(db).get_by_email(str(data.email))
 
     if user is None or not verify_password(data.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-        )
+        raise UnauthorizedException("Invalid email or password")
 
     access_token = create_access_token(user.id)
     refresh_token = create_refresh_token(user.id)
@@ -87,17 +88,11 @@ async def refresh_token(
     try:
         user_id = decode_refresh_token(data.refresh_token)
     except (JWTError, KeyError, ValueError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired refresh token",
-        )
+        raise UnauthorizedException("Invalid or expired refresh token")
 
     user = await UserRepository(db).get_by_id(user_id)
     if user is None or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or inactive user",
-        )
+        raise UnauthorizedException("Invalid or inactive user")
 
     return TokenResponse(
         access_token=create_access_token(user.id),
