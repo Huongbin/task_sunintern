@@ -232,7 +232,7 @@ def test_admin_can_access_all_tasks() -> None:
     assert get_response.status_code == 200
 
     task_list_response = client.get(
-        "/api/v1/tasks",
+        "/api/v1/tasks?skip=0&limit=100",
         headers=admin_headers,
     )
     assert task_list_response.status_code == 200

@@ -46,7 +46,13 @@ from app.services.app_service import AppService
 router = APIRouter()
 
 
-@router.post("/auth/register", response_model=UserResponse, status_code=201)
+@router.post(
+    "/auth/register",
+    response_model=UserResponse,
+    status_code=201,
+    summary="Register a new user",
+    description="Create a user account with name, email and password.",
+)
 async def register(
     data: RegisterRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -63,7 +69,12 @@ async def register(
     )
 
 
-@router.post("/auth/login", response_model=TokenResponse)
+@router.post(
+    "/auth/login",
+    response_model=TokenResponse,
+    summary="Login",
+    description="Login with email and password to receive tokens.",
+)
 async def login(
     data: LoginRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -81,7 +92,12 @@ async def login(
     )
 
 
-@router.post("/auth/refresh", response_model=TokenResponse)
+@router.post(
+    "/auth/refresh",
+    response_model=TokenResponse,
+    summary="Refresh access token",
+    description="Create new access and refresh tokens from a valid refresh token.",
+)
 async def refresh_token(
     data: RefreshRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -101,7 +117,12 @@ async def refresh_token(
     )
 
 
-@router.get("/auth/me", response_model=UserResponse)
+@router.get(
+    "/auth/me",
+    response_model=UserResponse,
+    summary="Get current user",
+    description="Return the user account associated with the access token.",
+)
 async def get_me(current_user: Annotated[User, Depends(get_current_user)]) -> User:
     return current_user
 
@@ -118,7 +139,12 @@ def health_check() -> HealthResponse:
     return HealthResponse(status="ok")
 
 
-@router.get("/tasks", response_model=list[TaskResponse])
+@router.get(
+    "/tasks",
+    response_model=list[TaskResponse],
+    summary="Get task list",
+    description="Admin lists all tasks. Users list their own tasks.",
+)
 async def get_tasks(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
@@ -141,7 +167,13 @@ async def get_tasks(
     return result
 
 
-@router.post("/tasks", response_model=TaskResponse, status_code=201)
+@router.post(
+    "/tasks",
+    response_model=TaskResponse,
+    status_code=201,
+    summary="Create a task",
+    description="Create a task and assign it to the current user.",
+)
 async def create_task(
     data: TaskCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -156,7 +188,12 @@ async def create_task(
     return TaskResponse.model_validate(task)
 
 
-@router.put("/tasks/{task_id}", response_model=TaskResponse)
+@router.put(
+    "/tasks/{task_id}",
+    response_model=TaskResponse,
+    summary="Update a task",
+    description="Update a task if the user owns it or has admin role.",
+)
 async def update_task(
     data: TaskUpdate,
     task: Annotated[Task, Depends(require_task_owner())],
@@ -168,7 +205,12 @@ async def update_task(
     return TaskResponse.model_validate(task)
 
 
-@router.delete("/tasks/{task_id}", status_code=204)
+@router.delete(
+    "/tasks/{task_id}",
+    status_code=204,
+    summary="Delete a task",
+    description="Delete a task if the user owns it or has admin role.",
+)
 async def delete_task(
     task: Annotated[Task, Depends(require_task_owner())],
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -177,7 +219,12 @@ async def delete_task(
     await clear_task_cache()
 
 
-@router.get("/tasks/{task_id}", response_model=TaskResponse)
+@router.get(
+    "/tasks/{task_id}",
+    response_model=TaskResponse,
+    summary="Get a task",
+    description="Return a task if the user owns it or has admin role.",
+)
 async def get_task(
     task: Annotated[Task, Depends(require_task_owner())],
 ) -> TaskResponse:
