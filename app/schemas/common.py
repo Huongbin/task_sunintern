@@ -26,4 +26,5 @@ class TaskResponse(BaseSchema):
     title: str
     description: str | None
     completed: bool
+    owner_id: int | None
     created_at: datetime

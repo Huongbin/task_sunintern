@@ -14,6 +14,18 @@ class TaskRepository:
         )
         return list(result.scalars().all())
 
+    async def get_all_by_owner(
+        self, owner_id: int, skip: int = 0, limit: int = 20
+    ) -> list[Task]:
+        result = await self.session.execute(
+            select(Task)
+            .where(Task.owner_id == owner_id)
+            .order_by(Task.id)
+            .offset(skip)
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
     async def get_by_id(self, task_id: int) -> Task | None:
         result = await self.session.execute(select(Task).where(Task.id == task_id))
         return result.scalar_one_or_none()
