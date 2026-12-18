@@ -2,7 +2,7 @@ services:
   api:
     build: .
     ports:
-      - "8000:8000"
+      - "8080:8000"
     environment:
       DATABASE_URL: sqlite+aiosqlite:///./task.db
       REDIS_URL: redis://redis:6379/0

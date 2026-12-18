@@ -53,7 +53,11 @@ Task hỗ trợ partial update; có thể cập nhật `title`, `description` ho
 ## Docker
 
 ```powershell
-docker-compose up --build
+docker compose up --build -d
 ```
 
-Docker Compose khởi động API và Redis. Alembic migration chạy tự động trước khi API khởi động.
+Docker Compose khởi động API và Redis; Alembic migration chạy tự động trước khi API khởi động.
+
+- API: http://127.0.0.1:8080/api/v1/
+- Swagger: http://127.0.0.1:8080/docs
+- Health: http://127.0.0.1:8080/api/v1/health
