@@ -1,17 +1,17 @@
-from pydantic import EmailStr
+from pydantic import EmailStr, Field
 
 from app.schemas.base import BaseSchema
 
 
 class RegisterRequest(BaseSchema):
-    full_name: str
+    full_name: str = Field(min_length=1, max_length=100)
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8, max_length=128)
 
 
 class LoginRequest(BaseSchema):
     email: EmailStr
-    password: str
+    password: str = Field(min_length=1, max_length=128)
 
 
 class RefreshRequest(BaseSchema):

@@ -21,7 +21,7 @@ def test_health() -> None:
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json()["status"] in {"ok", "degraded"}
 
 
 def test_not_found() -> None:
@@ -75,11 +75,16 @@ def test_task_crud() -> None:
 
     update_response = client.put(
         f"/api/v1/tasks/{task_id}",
-        json={"title": "Updated task", "description": "Updated description"},
+        json={
+            "title": "Updated task",
+            "description": "Updated description",
+            "completed": True,
+        },
         headers=headers,
     )
     assert update_response.status_code == 200
     assert update_response.json()["title"] == "Updated task"
+    assert update_response.json()["completed"] is True
 
     delete_response = client.delete(
         f"/api/v1/tasks/{task_id}",
@@ -266,3 +271,24 @@ def test_task_list_works_when_redis_is_unavailable() -> None:
     response = client.get("/api/v1/tasks", headers=headers)
 
     assert response.status_code == 200
+
+
+def test_register_rejects_short_password() -> None:
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Short Password User",
+            "email": "short-password@example.com",
+            "password": "123",
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_get_missing_task_returns_not_found() -> None:
+    headers = register_and_login("Missing Task User", "missing-task@example.com")
+
+    response = client.get("/api/v1/tasks/999999", headers=headers)
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Task not found"

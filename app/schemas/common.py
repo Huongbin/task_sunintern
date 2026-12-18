@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from pydantic import Field
+
 from app.schemas.base import BaseSchema
 
 
@@ -12,13 +14,14 @@ class HealthResponse(BaseSchema):
 
 
 class TaskCreate(BaseSchema):
-    title: str
-    description: str | None = None
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=500)
 
 
 class TaskUpdate(BaseSchema):
-    title: str
-    description: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=500)
+    completed: bool | None = None
 
 
 class TaskResponse(BaseSchema):
