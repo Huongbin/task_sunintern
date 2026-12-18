@@ -30,16 +30,31 @@ class TaskRepository:
         result = await self.session.execute(select(Task).where(Task.id == task_id))
         return result.scalar_one_or_none()
 
-    async def create(self, title: str, description: str | None) -> Task:
-        task = Task(title=title, description=description)
+    async def create(
+        self,
+        title: str,
+        description: str | None,
+        owner_id: int,
+    ) -> Task:
+        task = Task(title=title, description=description, owner_id=owner_id)
         self.session.add(task)
         await self.session.commit()
         await self.session.refresh(task)
         return task
 
-    async def update(self, task: Task, title: str, description: str | None) -> Task:
-        task.title = title
-        task.description = description
+    async def update(
+        self,
+        task: Task,
+        title: str | None,
+        description: str | None,
+        completed: bool | None,
+    ) -> Task:
+        if title is not None:
+            task.title = title
+        if description is not None:
+            task.description = description
+        if completed is not None:
+            task.completed = completed
         await self.session.commit()
         await self.session.refresh(task)
         return task

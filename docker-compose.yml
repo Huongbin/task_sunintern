@@ -2,17 +2,31 @@ services:
   api:
     build: .
     ports:
-      - "8000:8000"
+      - "8080:8000"
     environment:
       DATABASE_URL: sqlite+aiosqlite:///./task.db
       REDIS_URL: redis://redis:6379/0
-      JWT_SECRET: change-this-secret
+      JWT_SECRET: replace-with-a-long-random-secret
     volumes:
       - .:/app
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
 
   redis:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5

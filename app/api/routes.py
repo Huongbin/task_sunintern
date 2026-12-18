@@ -2,9 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 from jose import JWTError
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.cache import clear_task_cache, get_cache, set_cache
+from app.cache import clear_task_cache, get_cache, redis, set_cache
 from app.constants import Role
 from app.database import get_db
 from app.dependencies import (
@@ -134,8 +135,18 @@ def read_root(
     return MessageResponse(message=service.get_status_message())
 
 
-@router.get("/health", response_model=HealthResponse)
-def health_check() -> HealthResponse:
+@router.get(
+    "/health",
+    response_model=HealthResponse,
+)
+async def health_check(db: Annotated[AsyncSession, Depends(get_db)]) -> HealthResponse:
+    await db.execute(text("SELECT 1"))
+
+    try:
+        await redis.ping()
+    except Exception:
+        return HealthResponse(status="degraded")
+
     return HealthResponse(status="ok")
 
 
@@ -151,7 +162,8 @@ async def get_tasks(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> list[TaskResponse]:
-    cache_key = f"tasks:{current_user.role}:{current_user.id}:{skip}:{limit}"
+    cache_scope = "all" if current_user.role == Role.ADMIN else str(current_user.id)
+    cache_key = f"tasks:{cache_scope}:{skip}:{limit}"
     cached_tasks = await get_cache(cache_key)
     if cached_tasks is not None:
         return cached_tasks
@@ -180,10 +192,7 @@ async def create_task(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> TaskResponse:
     repository = TaskRepository(db)
-    task = await repository.create(data.title, data.description)
-    task.owner_id = current_user.id
-    await db.commit()
-    await db.refresh(task)
+    task = await repository.create(data.title, data.description, current_user.id)
     await clear_task_cache()
     return TaskResponse.model_validate(task)
 
@@ -200,7 +209,13 @@ async def update_task(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TaskResponse:
     repository = TaskRepository(db)
-    task = await repository.update(task, data.title, data.description)
+    fields_set = data.model_fields_set
+    task = await repository.update(
+        task,
+        data.title if "title" in fields_set else task.title,
+        data.description if "description" in fields_set else task.description,
+        data.completed if "completed" in fields_set else task.completed,
+    )
     await clear_task_cache()
     return TaskResponse.model_validate(task)
 
