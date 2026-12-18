@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 30
     refresh_token_days: int = 7
     redis_url: str = "redis://localhost:6379/0"
+    environment: str = "local"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
